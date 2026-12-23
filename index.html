@@ -2,26 +2,40 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#10b981">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>TSG6 JOGOLOYO 2</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="./icon.png">
   <link rel="apple-touch-icon" href="./icon.png">
   <style>
-    html, body, iframe {
+    * { box-sizing: border-box; }
+    html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
-      border: none;
       overflow: hidden;
+      background: #0f172a;
+    }
+    #app-frame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: none;
       background: #0f172a;
     }
   </style>
 </head>
 <body>
-  <iframe id="app-frame" src="https://script.google.com/macros/s/AKfycbwHL91gaiLf_i1IjaX0yXYmmjhZYyRs4FznijABscBvJF1gwAn3piHrsQQUdhYQbSPuNQ/exec" allow="geolocation; camera"></iframe>
+  <iframe
+    id="app-frame"
+    src="https://script.google.com/macros/s/AKfycbwHL91gaiLf_i1IjaX0yXYmmjhZYyRs4FznijABscBvJF1gwAn3piHrsQQUdhYQbSPuNQ/exec"
+    allow="geolocation; camera; clipboard-read; clipboard-write"
+  ></iframe>
+
   <script>
     const SESSION_KEY = 'tsg6_user_session_v1';
     const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -42,6 +56,25 @@
       }
     }
 
+    function writeStoredSession(payload) {
+      try {
+        const normalized = {
+          ...payload,
+          loginTime: Number(payload.loginTime) || Date.now()
+        };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
+        return normalized;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function clearStoredSession() {
+      try {
+        localStorage.removeItem(SESSION_KEY);
+      } catch (e) {}
+    }
+
     function sendSessionToIframe(targetWin) {
       const session = readStoredSession();
       const win = targetWin || (frame && frame.contentWindow);
@@ -54,30 +87,42 @@
       if (!msg || typeof msg !== 'object') return;
 
       if (msg.type === 'SAVE_USER_SESSION' && msg.payload) {
-        try {
-          const payload = { ...msg.payload, loginTime: msg.payload.loginTime || Date.now() };
-          localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
-        } catch (e) {}
+        const saved = writeStoredSession(msg.payload);
+        if (saved && event.source && typeof event.source.postMessage === 'function') {
+          event.source.postMessage({ type: 'SYNC_USER_SESSION', payload: saved }, '*');
+        }
       } else if (msg.type === 'CLEAR_USER_SESSION') {
-        try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+        clearStoredSession();
       } else if (msg.type === 'REQUEST_USER_SESSION') {
-        sendSessionToIframe(event.source);
+        const target = (frame && event.source === frame.contentWindow)
+          ? frame.contentWindow
+          : event.source;
+        sendSessionToIframe(target);
       }
     });
 
     if (frame) {
       frame.addEventListener('load', function() {
-        [300, 900, 1800, 3500].forEach(ms => setTimeout(() => sendSessionToIframe(), ms));
+        [250, 800, 1600, 3200].forEach(function(ms) {
+          setTimeout(function() { sendSessionToIframe(); }, ms);
+        });
       });
     }
 
-    window.addEventListener('pageshow', () => sendSessionToIframe());
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) sendSessionToIframe();
+    window.addEventListener('pageshow', function() {
+      sendSessionToIframe();
+    });
+
+    document.addEventListener('visibilitychange', function() {
+      if (!document.hidden) {
+        sendSessionToIframe();
+      }
     });
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js');
+      window.addEventListener('load', function() {
+        navigator.serviceWorker.register('./sw.js').catch(function() {});
+      });
     }
   </script>
 </body>
