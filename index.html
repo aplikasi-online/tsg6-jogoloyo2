@@ -42,10 +42,11 @@
       }
     }
 
-    function sendSessionToIframe() {
+    function sendSessionToIframe(targetWin) {
       const session = readStoredSession();
-      if (!session || !frame || !frame.contentWindow) return;
-      frame.contentWindow.postMessage({ type: 'SYNC_USER_SESSION', payload: session }, '*');
+      const win = targetWin || (frame && frame.contentWindow);
+      if (!session || !win) return;
+      win.postMessage({ type: 'SYNC_USER_SESSION', payload: session }, '*');
     }
 
     window.addEventListener('message', function(event) {
@@ -54,28 +55,26 @@
 
       if (msg.type === 'SAVE_USER_SESSION' && msg.payload) {
         try {
-          const payload = {
-            ...msg.payload,
-            loginTime: msg.payload.loginTime || Date.now()
-          };
+          const payload = { ...msg.payload, loginTime: msg.payload.loginTime || Date.now() };
           localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
         } catch (e) {}
       } else if (msg.type === 'CLEAR_USER_SESSION') {
-        try {
-          localStorage.removeItem(SESSION_KEY);
-        } catch (e) {}
+        try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
       } else if (msg.type === 'REQUEST_USER_SESSION') {
-        sendSessionToIframe();
+        sendSessionToIframe(event.source);
       }
     });
 
     if (frame) {
       frame.addEventListener('load', function() {
-        sendSessionToIframe();
-        setTimeout(sendSessionToIframe, 800);
-        setTimeout(sendSessionToIframe, 2000);
+        [300, 900, 1800, 3500].forEach(ms => setTimeout(() => sendSessionToIframe(), ms));
       });
     }
+
+    window.addEventListener('pageshow', () => sendSessionToIframe());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) sendSessionToIframe();
+    });
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js');
