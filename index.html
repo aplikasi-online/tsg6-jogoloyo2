@@ -21,8 +21,62 @@
   </style>
 </head>
 <body>
-  <iframe src="https://script.google.com/macros/s/AKfycbwHL91gaiLf_i1IjaX0yXYmmjhZYyRs4FznijABscBvJF1gwAn3piHrsQQUdhYQbSPuNQ/exec" allow="geolocation; camera"></iframe>
+  <iframe id="app-frame" src="https://script.google.com/macros/s/AKfycbwHL91gaiLf_i1IjaX0yXYmmjhZYyRs4FznijABscBvJF1gwAn3piHrsQQUdhYQbSPuNQ/exec" allow="geolocation; camera"></iframe>
   <script>
+    const SESSION_KEY = 'tsg6_user_session_v1';
+    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+    const frame = document.getElementById('app-frame');
+
+    function readStoredSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        if (!data || !data.loginTime || (Date.now() - data.loginTime >= ONE_DAY_MS)) {
+          localStorage.removeItem(SESSION_KEY);
+          return null;
+        }
+        return data;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function sendSessionToIframe() {
+      const session = readStoredSession();
+      if (!session || !frame || !frame.contentWindow) return;
+      frame.contentWindow.postMessage({ type: 'SYNC_USER_SESSION', payload: session }, '*');
+    }
+
+    window.addEventListener('message', function(event) {
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'SAVE_USER_SESSION' && msg.payload) {
+        try {
+          const payload = {
+            ...msg.payload,
+            loginTime: msg.payload.loginTime || Date.now()
+          };
+          localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+        } catch (e) {}
+      } else if (msg.type === 'CLEAR_USER_SESSION') {
+        try {
+          localStorage.removeItem(SESSION_KEY);
+        } catch (e) {}
+      } else if (msg.type === 'REQUEST_USER_SESSION') {
+        sendSessionToIframe();
+      }
+    });
+
+    if (frame) {
+      frame.addEventListener('load', function() {
+        sendSessionToIframe();
+        setTimeout(sendSessionToIframe, 800);
+        setTimeout(sendSessionToIframe, 2000);
+      });
+    }
+
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js');
     }
