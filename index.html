@@ -32,11 +32,12 @@
 <body>
   <iframe
     id="app-frame"
-    src="https://script.google.com/macros/s/AKfycbwHL91gaiLf_i1IjaX0yXYmmjhZYyRs4FznijABscBvJF1gwAn3piHrsQQUdhYQbSPuNQ/exec"
+    src="about:blank"
     allow="geolocation; camera; clipboard-read; clipboard-write"
   ></iframe>
 
   <script>
+    const BASE_GAS_URL = 'https://script.google.com/macros/s/AKfycbwHL91gaiLf_i1IjaX0yXYmmjhZYyRs4FznijABscBvJF1gwAn3piHrsQQUdhYQbSPuNQ/exec';
     const SESSION_KEY = 'tsg6_user_session_v1';
     const ONE_DAY_MS = 24 * 60 * 60 * 1000;
     const frame = document.getElementById('app-frame');
@@ -46,7 +47,7 @@
         const raw = localStorage.getItem(SESSION_KEY);
         if (!raw) return null;
         const data = JSON.parse(raw);
-        if (!data || !data.loginTime || (Date.now() - data.loginTime >= ONE_DAY_MS)) {
+        if (!data || !data.loginTime || (Date.now() - Number(data.loginTime) >= ONE_DAY_MS)) {
           localStorage.removeItem(SESSION_KEY);
           return null;
         }
@@ -56,66 +57,40 @@
       }
     }
 
-    function writeStoredSession(payload) {
-      try {
-        const normalized = {
-          ...payload,
-          loginTime: Number(payload.loginTime) || Date.now()
-        };
-        localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
-        return normalized;
-      } catch (e) {
-        return null;
+    function buildIframeUrl() {
+      const s = readStoredSession();
+      if (s && s.username) {
+        const params = new URLSearchParams({
+          user: String(s.username),
+          nama: String(s.nama || 'Petugas'),
+          role: String(s.role || 'USER'),
+          loginTime: String(s.loginTime)
+        });
+        return BASE_GAS_URL + '?' + params.toString();
       }
+      return BASE_GAS_URL;
     }
 
-    function clearStoredSession() {
-      try {
-        localStorage.removeItem(SESSION_KEY);
-      } catch (e) {}
-    }
+    // Load iframe langsung dengan membawa sesi login di URL
+    frame.src = buildIframeUrl();
 
-    function sendSessionToIframe(targetWin) {
-      const session = readStoredSession();
-      const win = targetWin || (frame && frame.contentWindow);
-      if (!session || !win) return;
-      win.postMessage({ type: 'SYNC_USER_SESSION', payload: session }, '*');
-    }
-
+    // Terima perintah simpan / hapus sesi dari Google Apps Script
     window.addEventListener('message', function(event) {
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
 
       if (msg.type === 'SAVE_USER_SESSION' && msg.payload) {
-        const saved = writeStoredSession(msg.payload);
-        if (saved && event.source && typeof event.source.postMessage === 'function') {
-          event.source.postMessage({ type: 'SYNC_USER_SESSION', payload: saved }, '*');
-        }
+        try {
+          const normalized = {
+            ...msg.payload,
+            loginTime: Number(msg.payload.loginTime) || Date.now()
+          };
+          localStorage.setItem(SESSION_KEY, JSON.stringify(normalized));
+        } catch (e) {}
       } else if (msg.type === 'CLEAR_USER_SESSION') {
-        clearStoredSession();
-      } else if (msg.type === 'REQUEST_USER_SESSION') {
-        const target = (frame && event.source === frame.contentWindow)
-          ? frame.contentWindow
-          : event.source;
-        sendSessionToIframe(target);
-      }
-    });
-
-    if (frame) {
-      frame.addEventListener('load', function() {
-        [250, 800, 1600, 3200].forEach(function(ms) {
-          setTimeout(function() { sendSessionToIframe(); }, ms);
-        });
-      });
-    }
-
-    window.addEventListener('pageshow', function() {
-      sendSessionToIframe();
-    });
-
-    document.addEventListener('visibilitychange', function() {
-      if (!document.hidden) {
-        sendSessionToIframe();
+        try {
+          localStorage.removeItem(SESSION_KEY);
+        } catch (e) {}
       }
     });
 
